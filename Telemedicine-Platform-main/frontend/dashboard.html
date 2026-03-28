@@ -1,0 +1,180 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Dashboard | SuvaCare</title>
+    <link rel="stylesheet" href="styles.css">
+    <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;600;800&display=swap" rel="stylesheet">
+</head>
+<body>
+    <nav>
+        <div class="logo"><a href="index.html">SuvaCare</a></div>
+        <ul class="nav-links">
+            <li><a href="index.html">Home</a></li>
+            <li><button onclick="auth.logout()" class="btn btn-outline">Logout</button></li>
+        </ul>
+    </nav>
+
+    <div class="container">
+        <header style="margin-bottom: 3rem;">
+            <h1>Welcome, <span id="user-role-title">User</span></h1>
+            <p id="user-email" style="color: var(--text-muted);"></p>
+        </header>
+
+        <!-- Patient View -->
+        <div id="patient-view" style="display: none;">
+            <div id="booking-section" class="card" style="margin-bottom: 3rem; display: none;">
+                <h2 style="margin-bottom: 1.5rem;">Book Appointment</h2>
+                <div id="booking-doctor-info" style="margin-bottom: 1.5rem;"></div>
+                <form id="booking-form" style="display: flex; gap: 1rem; flex-wrap: wrap;">
+                    <div class="form-group" style="flex: 1; min-width: 200px;">
+                        <label>Date</label>
+                        <input type="date" id="app-date" required>
+                    </div>
+                    <div class="form-group" style="flex: 1; min-width: 200px;">
+                        <label>Time Slot</label>
+                        <select id="app-slot" required>
+                            <!-- Loaded based on doctor -->
+                        </select>
+                    </div>
+                    <button type="submit" class="btn btn-primary" style="height: 45px; align-self: flex-end; margin-bottom: 1.5rem;">Confirm Booking</button>
+                </form>
+            </div>
+
+            <h2 style="margin-bottom: 1.5rem;">My Booking History</h2>
+            <div id="patient-history" class="grid">
+                <!-- Loaded via JS -->
+            </div>
+        </div>
+
+        <!-- Doctor View -->
+        <div id="doctor-view" style="display: none;">
+            <h2 style="margin-bottom: 1.5rem;">Upcoming Appointments</h2>
+            <div id="doctor-appointments" class="grid">
+                <!-- Loaded via JS -->
+            </div>
+        </div>
+    </div>
+
+    <script src="auth.js"></script>
+    <script>
+        auth.checkAuth();
+        const user = auth.getUser();
+        
+        // If doctor lands on patient dashboard, redirect them
+        if (user.role === 'Doctor') {
+            window.location.href = 'doctor_dashboard.html';
+        }
+
+        document.getElementById('user-role-title').textContent = `${user.username} (${user.role})`;
+        document.getElementById('user-email').textContent = user.email;
+
+        async function initDashboard() {
+            if (user.role === 'Patient') {
+                document.getElementById('patient-view').style.display = 'block';
+                loadPatientHistory();
+                checkPendingBooking();
+            } else {
+                document.getElementById('doctor-view').style.display = 'block';
+                loadDoctorAppointments();
+            }
+        }
+
+        async function checkPendingBooking() {
+            const docId = localStorage.getItem('booking_doctor_id');
+            if (docId) {
+                const bookingSection = document.getElementById('booking-section');
+                bookingSection.style.display = 'block';
+                
+                try {
+                    const doctor = await api.get(`/doctors/${docId}`);
+                    document.getElementById('booking-doctor-info').innerHTML = `
+                        <p><strong>Doctor:</strong> Dr. ${doctor.user_id.username}</p>
+                        <p><strong>Specialty:</strong> ${doctor.specialty}</p>
+                    `;
+                    
+                    const slotSelect = document.getElementById('app-slot');
+                    slotSelect.innerHTML = doctor.timing_slots.map(s => `<option value="${s}">${s}</option>`).join('');
+                } catch (err) {
+                    alert(err.message);
+                }
+            }
+        }
+
+        document.getElementById('booking-form').onsubmit = async (e) => {
+            e.preventDefault();
+            const payload = {
+                doctor_id: localStorage.getItem('booking_doctor_id'),
+                appointment_date: document.getElementById('app-date').value,
+                time_slot: document.getElementById('app-slot').value
+            };
+
+            try {
+                await api.post('/appointments', payload);
+                alert('Appointment booked successfully!');
+                localStorage.removeItem('booking_doctor_id');
+                document.getElementById('booking-section').style.display = 'none';
+                loadPatientHistory();
+            } catch (err) {
+                alert(err.message);
+            }
+        };
+
+        async function loadPatientHistory() {
+            const container = document.getElementById('patient-history');
+            container.innerHTML = '<p>Loading...</p>';
+            try {
+                const appointments = await api.get(`/appointments/patient/${user.id}`);
+                container.innerHTML = appointments.length === 0 ? '<p>No appointments found.</p>' : '';
+                appointments.forEach(app => {
+                    const card = document.createElement('div');
+                    card.className = 'card';
+                    card.innerHTML = `
+                        <h3 style="color:var(--primary-color)">Dr. ${app.doctor_id.user_id.username}</h3>
+                        <p>${app.doctor_id.specialty}</p>
+                        <p style="color:var(--text-muted)">Date: ${new Date(app.appointment_date).toLocaleDateString()}</p>
+                        <p style="color:var(--text-muted)">Time: ${app.time_slot}</p>
+                        <div style="margin-top: 1rem; display: inline-block; padding: 0.2rem 0.6rem; border-radius: 4px; background: rgba(16, 185, 129, 0.2); color: var(--accent); font-size: 0.8rem; font-weight: 800;">
+                            ${app.status.toUpperCase()}
+                        </div>
+                    `;
+                    container.appendChild(card);
+                });
+            } catch (err) {
+                container.innerHTML = `<p style="color:var(--danger)">${err.message}</p>`;
+            }
+        }
+
+        async function loadDoctorAppointments() {
+            const container = document.getElementById('doctor-appointments');
+            container.innerHTML = '<p>Loading...</p>';
+            try {
+                // First need to get the doctor's profile ID
+                const doctors = await api.get('/doctors');
+                const myProfile = doctors.find(d => d.user_id._id === user.id);
+                
+                if (!myProfile) return container.innerHTML = '<p>Doctor profile not found.</p>';
+
+                const appointments = await api.get(`/appointments/doctor/${myProfile._id}`);
+                container.innerHTML = appointments.length === 0 ? '<p>No bookings yet.</p>' : '';
+                appointments.forEach(app => {
+                    const card = document.createElement('div');
+                    card.className = 'card';
+                    card.innerHTML = `
+                        <h3 style="color:var(--accent)">Patient: ${app.patient_id.username}</h3>
+                        <p style="color:var(--text-muted)">Date: ${new Date(app.appointment_date).toLocaleDateString()}</p>
+                        <p style="color:var(--text-muted)">Time: ${app.time_slot}</p>
+                        <p style="color:var(--text-muted)">Email: ${app.patient_id.email}</p>
+                    `;
+                    container.appendChild(card);
+                });
+            } catch (err) {
+                container.innerHTML = `<p style="color:var(--danger)">${err.message}</p>`;
+            }
+        }
+
+        initDashboard();
+    </script>
+</body>
+</html>

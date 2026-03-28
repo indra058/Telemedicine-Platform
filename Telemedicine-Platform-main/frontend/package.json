@@ -1,0 +1,7 @@
+{
+  "name": "suvacare-frontend",
+  "version": "1.0.0",
+  "scripts": {
+    "start": "npx -y live-server . --port=3000"
+  }
+}

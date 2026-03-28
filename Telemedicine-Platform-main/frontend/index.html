@@ -1,0 +1,204 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>SuvaCare | Premium Telemedicine</title>
+    <link rel="stylesheet" href="styles.css">
+    <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;600;800&display=swap" rel="stylesheet">
+</head>
+<body>
+    <nav>
+        <div class="logo">SuvaCare</div>
+        <ul class="nav-links">
+            <li id="dash-link" style="display:none;"><a href="dashboard.html">Dashboard</a></li>
+            <li id="auth-links">
+                <a href="login.html" class="btn btn-outline">Login</a>
+                <a href="register.html" class="btn btn-primary">Sign Up</a>
+            </li>
+            <li id="user-info" style="display:none;">
+                <span id="username-display" style="margin-right:1rem;"></span>
+                <button onclick="auth.logout()" class="btn btn-outline">Logout</button>
+            </li>
+        </ul>
+    </nav>
+
+    <header class="hero" style="position: relative; overflow: hidden;">
+        <canvas id="hero-3d-canvas" style="position: absolute; top: 0; left: 0; width: 100%; height: 100%; z-index: 0; pointer-events: none;"></canvas>
+        <div class="container" style="position: relative; z-index: 1;">
+            <h1>Find and Book the <br><span style="color:var(--primary-color)">Best Doctors</span></h1>
+            <p>Skip the waiting room. Connect with top specialists from the comfort of your home.</p>
+            <div style="max-width: 600px; margin: 0 auto; display: flex; gap: 1rem;">
+                <input type="text" id="specialty-search" placeholder="Search by specialty (e.g. Cardiology)...">
+                <button onclick="handleSearch()" class="btn btn-primary">Search</button>
+            </div>
+        </div>
+    </header>
+
+    <main class="container">
+        <h2 style="margin-bottom: 2rem;">Available Specialists</h2>
+        <div id="doctor-grid" class="grid">
+            <!-- Loaded via JS -->
+        </div>
+    </main>
+
+    <footer>
+        <p>&copy; 2026 SuvaCare Telemedicine. All rights reserved.</p>
+    </footer>
+
+    <script src="auth.js"></script>
+    <script>
+        // Update Nav based on Auth
+        const user = auth.getUser();
+        if (user) {
+            document.getElementById('auth-links').style.display = 'none';
+            document.getElementById('user-info').style.display = 'block';
+            
+            const dashLink = document.getElementById('dash-link');
+            dashLink.style.display = 'block';
+            
+            // Redirect to correct dashboard based on role
+            if (user.role === 'Doctor') {
+                dashLink.querySelector('a').href = 'doctor_dashboard.html';
+                // Hide search section for doctors
+                document.querySelector('.hero').style.display = 'none';
+                document.querySelector('main').style.display = 'none';
+            } else {
+                dashLink.querySelector('a').href = 'patient_dashboard.html';
+            }
+            
+            document.getElementById('username-display').textContent = user.username;
+        }
+
+        async function handleSearch() {
+            const user = auth.getUser();
+            const specialty = document.getElementById('specialty-search').value;
+            
+            if (!user) {
+                auth.showToast("Please login to your account to search for doctors", "danger");
+                const redirect = `patient_dashboard.html#search?specialty=${encodeURIComponent(specialty)}`;
+                
+                setTimeout(() => {
+                    window.location.href = `login.html?redirect=${encodeURIComponent(redirect)}`;
+                }, 1500);
+                return;
+            }
+
+            if (user.role === 'Patient') {
+                window.location.href = `patient_dashboard.html#search?specialty=${encodeURIComponent(specialty)}`;
+                return;
+            }
+
+            // Fallback for Doctors
+            alert("Only patients can search for doctors.");
+        }
+
+        async function loadDoctors() {
+            const specialty = document.getElementById('specialty-search').value;
+            const grid = document.getElementById('doctor-grid');
+            grid.innerHTML = '<p>Loading doctors...</p>';
+
+            try {
+                const doctors = await api.get(`/doctors?specialty=${specialty}`);
+                grid.innerHTML = '';
+                
+                if (doctors.length === 0) {
+                    grid.innerHTML = '<p>No doctors found.</p>';
+                    return;
+                }
+
+                doctors.forEach(doc => {
+                    const card = document.createElement('div');
+                    card.className = 'card';
+                    card.innerHTML = `
+                        <h3 style="color:var(--primary-color)">Dr. ${doc.user_id.username}</h3>
+                        <p style="font-weight:600">${doc.specialty}</p>
+                        <p style="color:var(--text-muted)">${doc.experience} Years Experience</p>
+                        <div style="margin-top:1rem">
+                            <button onclick="bookAppointment('${doc._id}')" class="btn btn-primary" style="width:100%">Book Now</button>
+                        </div>
+                    `;
+                    grid.appendChild(card);
+                });
+            } catch (err) {
+                grid.innerHTML = `<p style="color:var(--danger)">${err.message}</p>`;
+            }
+        }
+
+        function bookAppointment(docId) {
+            if (!auth.getUser()) {
+                window.location.href = 'login.html';
+                return;
+            }
+            window.location.href = 'patient_dashboard.html#search';
+        }
+
+        loadDoctors();
+    </script>
+    <script src="https://cdnjs.cloudflare.com/ajax/libs/three.js/r128/three.min.js"></script>
+    <script>
+        // 3D Background Animation
+        document.addEventListener('DOMContentLoaded', () => {
+            const canvas = document.getElementById('hero-3d-canvas');
+            if (!canvas) return;
+
+            const scene = new THREE.Scene();
+            const camera = new THREE.PerspectiveCamera(75, window.innerWidth / window.innerHeight, 0.1, 1000);
+            const renderer = new THREE.WebGLRenderer({ canvas: canvas, alpha: true, antialias: true });
+            
+            const resize = () => {
+                const hero = document.querySelector('.hero');
+                if(!hero) return;
+                renderer.setSize(hero.clientWidth, hero.clientHeight);
+                camera.aspect = hero.clientWidth / hero.clientHeight;
+                camera.updateProjectionMatrix();
+            };
+            window.addEventListener('resize', resize);
+            resize();
+
+            camera.position.z = 15;
+
+            const shapes = [];
+            const geometry = new THREE.IcosahedronGeometry(1.5, 0); // Geometric low-poly look (cellular)
+            const material = new THREE.MeshBasicMaterial({ 
+                color: 0x6366f1, 
+                wireframe: true, 
+                transparent: true, 
+                opacity: 0.35 
+            });
+            
+            // Create floating cellular/tech structures
+            for(let i=0; i<12; i++) {
+                const mesh = new THREE.Mesh(geometry, material);
+                mesh.position.set(
+                    (Math.random() - 0.5) * 40,
+                    (Math.random() - 0.5) * 15,
+                    (Math.random() - 0.5) * 10 - 5
+                );
+                mesh.rotation.set(Math.random() * Math.PI, Math.random() * Math.PI, 0);
+                scene.add(mesh);
+                shapes.push({ 
+                    mesh, 
+                    rotX: (Math.random()-0.5)*0.015, 
+                    rotY: (Math.random()-0.5)*0.015,
+                    floatSpeed: 0.001 + Math.random() * 0.0015,
+                    initialY: mesh.position.y
+                });
+            }
+
+            const animate = function () {
+                requestAnimationFrame(animate);
+                const time = Date.now();
+                shapes.forEach(shape => {
+                    shape.mesh.rotation.x += shape.rotX;
+                    shape.mesh.rotation.y += shape.rotY;
+                    shape.mesh.position.y = shape.initialY + Math.sin(time * shape.floatSpeed) * 1.5;
+                });
+                renderer.render(scene, camera);
+            };
+
+            animate();
+        });
+    </script>
+</body>
+</html>

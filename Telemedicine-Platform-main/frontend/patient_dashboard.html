@@ -1,0 +1,419 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Patient Dashboard | SuvaCare</title>
+    <link rel="stylesheet" href="styles.css">
+    <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;600;800&display=swap" rel="stylesheet">
+    <style>
+        .dashboard-container { display: flex; min-height: 100vh; }
+        .sidebar { width: 260px; background: var(--bg-card); border-right: 1px solid var(--border); padding: 2rem 1.5rem; position: fixed; height: 100vh; }
+        .main-content { flex: 1; margin-left: 260px; padding: 2rem 5%; }
+        .nav-item { display: flex; align-items: center; gap: 1rem; padding: 1rem; color: var(--text-muted); border-radius: 12px; margin-bottom: 0.5rem; transition: all 0.3s; cursor: pointer; }
+        .nav-item.active, .nav-item:hover { background: var(--primary-color); color: white; }
+        .header { display: flex; justify-content: space-between; align-items: center; margin-bottom: 3rem; }
+        .grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(300px, 1fr)); gap: 1.5rem; }
+        table { width: 100%; border-collapse: collapse; background: var(--bg-card); border-radius: 16px; overflow: hidden; }
+        th, td { padding: 1.2rem; text-align: left; border-bottom: 1px solid var(--border); }
+        th { background: rgba(255, 255, 255, 0.05); color: var(--text-muted); }
+        .status-badge { padding: 0.4rem 0.8rem; border-radius: 20px; font-size: 0.8rem; font-weight: 600; }
+        .status-booked { background: #6366f133; color: #818cf8; }
+        .status-accepted { background: #10b98133; color: #34d399; }
+        .status-rejected { background: #ef444433; color: #f87171; }
+        .status-completed { background: rgba(255, 255, 255, 0.1); color: #fff; }
+        .notification-badge { background: var(--danger); color: white; font-size: 0.75rem; padding: 0.1rem 0.4rem; border-radius: 10px; margin-left: auto; display: none; }
+        .pulse { animation: pulse-animation 2s infinite; }
+        @keyframes pulse-animation { 0% { box-shadow: 0 0 0 0px rgba(239, 68, 68, 0.7); } 100% { box-shadow: 0 0 0 10px rgba(239, 68, 68, 0); } }
+        .notification-card { background: var(--bg-card); border: 1px solid var(--border); padding: 1.5rem; border-radius: 16px; margin-bottom: 1rem; display: flex; justify-content: space-between; align-items: center; border-left: 4px solid var(--primary-color); }
+        .modal { display: none; position: fixed; top: 0; left: 0; width: 100%; height: 100%; background: rgba(0,0,0,0.8); backdrop-filter: blur(5px); z-index: 2000; align-items: center; justify-content: center; }
+        .modal-content { background: var(--bg-card); padding: 2.5rem; border-radius: 20px; width: 90%; max-width: 500px; border: 1px solid var(--border); }
+    </style>
+</head>
+<body>
+    <div class="dashboard-container">
+        <!-- Sidebar -->
+        <div class="sidebar">
+            <div class="logo" style="margin-bottom: 3rem;">SuvaCare</div>
+            <div class="nav-item active" onclick="showSection('home')">🏠 Home</div>
+            <div class="nav-item" onclick="showSection('notifications')">🔔 Notifications <span id="nav-notif-badge" class="notification-badge">0</span></div>
+            <div class="nav-item" onclick="showSection('search')">🔍 Search Doctor</div>
+            <div class="nav-item" onclick="showSection('appointments')">📅 My Appointments</div>
+            <div class="nav-item" onclick="showSection('prescriptions')">💊 My Prescriptions</div>
+            <div class="nav-item" onclick="showSection('profile')">⚙️ Profile</div>
+            <div style="flex: 1;"></div>
+            <div class="nav-item" onclick="auth.logout()" style="color: var(--danger);">🚪 Logout</div>
+        </div>
+
+        <!-- Main Content -->
+        <div class="main-content">
+            <div class="header">
+                <div>
+                    <h1 id="welcome-text">Welcome, Patient</h1>
+                    <p id="current-time" style="color: var(--text-muted);"></p>
+                </div>
+            </div>
+
+            <!-- Home Section -->
+            <div id="home-section" class="section">
+                <div class="grid" style="margin-bottom: 3rem;">
+                    <div class="card" onclick="showSection('search')" style="cursor:pointer; text-align:center;">
+                        <h2>Step 1</h2>
+                        <p>Search Doctor</p>
+                    </div>
+                    <div class="card" onclick="showSection('appointments')" style="cursor:pointer; text-align:center;">
+                        <h2>Step 2</h2>
+                        <p>Book Appointment</p>
+                    </div>
+                    <div class="card" onclick="showSection('prescriptions')" style="cursor:pointer; text-align:center;">
+                        <h2>Step 3</h2>
+                        <p>View Prescription</p>
+                    </div>
+                </div>
+            </div>
+
+            <!-- Notifications Section -->
+            <div id="notifications-section" class="section" style="display:none;">
+                <div class="card">
+                    <h2 style="margin-bottom: 1.5rem;">Recent Alerts</h2>
+                    <div id="notifications-list">
+                        <!-- Notifications loaded via JS -->
+                    </div>
+                </div>
+            </div>
+
+            <!-- Search Section -->
+            <div id="search-section" class="section" style="display:none;">
+                <div class="card" style="margin-bottom: 2rem; display: flex; gap: 1rem;">
+                    <input type="text" id="specialty-filter" placeholder="Filter by specialization (e.g. Cardiology)...">
+                    <button class="btn btn-primary" onclick="loadDoctors()">Search</button>
+                </div>
+                <div id="doctor-list" class="grid"></div>
+            </div>
+
+            <!-- Appointments Section -->
+            <div id="appointments-section" class="section" style="display:none;">
+                <div class="card">
+                    <h2 style="margin-bottom: 1.5rem;">My Booking History</h2>
+                    <table>
+                        <thead>
+                            <tr>
+                                <th>Doctor Name</th>
+                                <th>Date</th>
+                                <th>Time</th>
+                                <th>Status</th>
+                            </tr>
+                        </thead>
+                        <tbody id="appointments-table-body"></tbody>
+                    </table>
+                </div>
+            </div>
+
+            <!-- Prescriptions Section -->
+            <div id="prescriptions-section" class="section" style="display:none;">
+                <div class="card">
+                    <h2 style="margin-bottom: 1.5rem;">My Prescriptions</h2>
+                    <div id="prescriptions-list" class="grid"></div>
+                </div>
+            </div>
+
+            <!-- Profile Section -->
+            <div id="profile-section" class="section" style="display:none;">
+                <div class="form-container" style="margin: 0; max-width: 500px;">
+                    <h2 style="margin-bottom: 2rem;">My Profile</h2>
+                    <form id="profile-form">
+                        <div class="form-group">
+                            <label>Full Name</label>
+                            <input type="text" id="prof-name" required>
+                        </div>
+                        <div class="form-group">
+                            <label>Email (Non-editable)</label>
+                            <input type="email" id="prof-email" disabled style="opacity: 0.5;">
+                        </div>
+                        <div style="display: grid; grid-template-columns: 1fr 1fr; gap: 1rem;">
+                            <div class="form-group">
+                                <label>Age</label>
+                                <input type="number" id="prof-age">
+                            </div>
+                            <div class="form-group">
+                                <label>Phone</label>
+                                <input type="tel" id="prof-phone">
+                            </div>
+                        </div>
+                        <button type="submit" class="btn btn-primary" style="width: 100%;">Save Changes</button>
+                    </form>
+                </div>
+            </div>
+        </div>
+    </div>
+
+    <!-- Booking Modal -->
+    <div id="booking-modal" class="modal">
+        <div class="modal-content">
+            <h2 id="modal-doc-name" style="margin-bottom: 1rem;">Book Appointment</h2>
+            <form id="booking-form">
+                <input type="hidden" id="modal-doc-id">
+                <div class="form-group">
+                    <label>Date</label>
+                    <input type="date" id="book-date" required>
+                </div>
+                <div class="form-group">
+                    <label>Time Slot</label>
+                    <select id="book-slot" required></select>
+                </div>
+                <div class="form-group">
+                    <label>Symptoms / Issue</label>
+                    <input type="text" id="book-issue" placeholder="Briefly describe your issue">
+                </div>
+                <div style="display: flex; gap: 1rem; margin-top: 1rem;">
+                    <button type="button" class="btn btn-outline" style="flex: 1;" onclick="closeModal()">Cancel</button>
+                    <button type="submit" class="btn btn-primary" style="flex: 1;">Confirm Booking</button>
+                </div>
+            </form>
+        </div>
+    </div>
+
+    <script src="auth.js"></script>
+    <script>
+        const user = auth.getUser();
+        if (!user || user.role !== 'Patient') window.location.href = 'login.html';
+
+        function init() {
+            document.getElementById('welcome-text').innerText = `Welcome, ${user.username}`;
+            updateTime();
+            setInterval(updateTime, 1000);
+            
+            // Fill Profile
+            document.getElementById('prof-name').value = user.username;
+            document.getElementById('prof-email').value = user.email;
+            document.getElementById('prof-age').value = user.age || '';
+            document.getElementById('prof-phone').value = user.phone || '';
+            startPolling();
+
+            // Handle URL Hash for deep linking (e.g., #search)
+            const hash = window.location.hash.substring(1);
+            if (hash.startsWith('search')) {
+                showSection('search');
+                // Check for specialty query
+                const params = new URLSearchParams(hash.split('?')[1]);
+                const specialty = params.get('specialty');
+                if (specialty) {
+                    document.getElementById('specialty-filter').value = specialty;
+                    loadDoctors();
+                }
+            } else if (hash) {
+                showSection(hash);
+            }
+        }
+
+        function startPolling() {
+            setInterval(() => {
+                loadAppointments();
+                loadPrescriptions();
+            }, 30000); // Poll every 30 seconds
+        }
+
+        function updateTime() {
+            document.getElementById('current-time').innerText = new Date().toLocaleString();
+        }
+
+        function showSection(id) {
+            document.querySelectorAll('.section').forEach(s => s.style.display = 'none');
+            document.getElementById(`${id}-section`).style.display = 'block';
+            document.querySelectorAll('.nav-item').forEach(n => n.classList.remove('active'));
+            if (event) event.currentTarget.classList.add('active');
+
+            if (id === 'notifications') loadNotifications();
+            if (id === 'search') loadDoctors();
+            if (id === 'appointments') loadAppointments();
+            if (id === 'prescriptions') loadPrescriptions();
+        }
+
+        async function loadNotifications() {
+            // Mark all current notifications as seen
+            const seenIds = JSON.parse(localStorage.getItem('seen_notifications') || '[]');
+            const apps = await api.get(`/appointments/patient/${user.id}`);
+            const press = await api.get(`/prescriptions/patient/${user.id}`);
+            
+            const newIds = [
+                ...apps.filter(a => a.status === 'Accepted' || a.status === 'Rejected').map(a => a._id),
+                ...press.map(p => p._id)
+            ];
+            
+            const updatedSeen = [...new Set([...seenIds, ...newIds])];
+            localStorage.setItem('seen_notifications', JSON.stringify(updatedSeen));
+            
+            updateNotificationBadge(apps, press);
+        }
+
+        async function loadDoctors() {
+            const specialty = document.getElementById('specialty-filter').value;
+            const doctors = await api.get(`/doctors?specialty=${specialty}`);
+            const list = document.getElementById('doctor-list');
+            list.innerHTML = '';
+            doctors.forEach(doc => {
+                const card = document.createElement('div');
+                card.className = 'card';
+                card.innerHTML = `
+                    <h3>Dr. ${doc.username || 'Physician'}</h3>
+                    <p><strong>${doc.specialty}</strong></p>
+                    <p style="color:var(--text-muted)">${doc.experience} Years Experience</p>
+                    <p style="font-size:0.9rem; margin-top:0.5rem;">${doc.hospital_name || 'General Hospital'}</p>
+                    <button class="btn btn-primary" style="width:100%; margin-top:1rem;" onclick="openBookingModal('${doc._id}', '${doc.username}', '${JSON.stringify(doc.timing_slots).replace(/"/g, '&quot;')}')">Book Appointment</button>
+                `;
+                list.appendChild(card);
+            });
+        }
+
+        function openBookingModal(id, name, slotsJson) {
+            document.getElementById('modal-doc-id').value = id;
+            document.getElementById('modal-doc-name').innerText = `Book with Dr. ${name}`;
+            const slots = JSON.parse(slotsJson);
+            const select = document.getElementById('book-slot');
+            select.innerHTML = slots.map(s => `<option value="${s}">${s}</option>`).join('');
+            document.getElementById('booking-modal').style.display = 'flex';
+        }
+
+        function closeModal() { document.getElementById('booking-modal').style.display = 'none'; }
+
+        document.getElementById('booking-form').onsubmit = async (e) => {
+            e.preventDefault();
+            const payload = {
+                doctor_id: document.getElementById('modal-doc-id').value,
+                appointment_date: document.getElementById('book-date').value,
+                time_slot: document.getElementById('book-slot').value,
+                issue: document.getElementById('book-issue').value
+            };
+            await api.post('/appointments', payload);
+            alert("Appointment booked successfully!");
+            closeModal();
+            showSection('appointments');
+        };
+
+        async function loadAppointments() {
+            const apps = await api.get(`/appointments/patient/${user.id}`);
+            const tbody = document.getElementById('appointments-table-body');
+            tbody.innerHTML = '';
+            apps.forEach(a => {
+                const row = document.createElement('tr');
+                row.innerHTML = `
+                    <td>Dr. ${a.doctor_id.username}</td>
+                    <td>${new Date(a.appointment_date).toLocaleDateString()}</td>
+                    <td>${a.time_slot}</td>
+                    <td><span class="status-badge status-${a.status.toLowerCase()}">${a.status}</span></td>
+                `;
+                tbody.appendChild(row);
+            });
+            updateNotificationBadge(apps, null); // Prescription logic below
+        }
+
+        function updateNotificationBadge(apps, press) {
+            let count = 0;
+            const list = document.getElementById('notifications-list');
+            list.innerHTML = '';
+            const seenIds = JSON.parse(localStorage.getItem('seen_notifications') || '[]');
+
+            // Handle Appointments (Accepted/Rejected)
+            if (apps) {
+                const recentApps = apps.filter(a => a.status === 'Accepted' || a.status === 'Rejected');
+                recentApps.forEach(a => {
+                    if (!seenIds.includes(a._id)) count++;
+                    const card = document.createElement('div');
+                    card.className = 'notification-card';
+                    card.innerHTML = `
+                        <div>
+                            <h4>Appointment ${a.status}</h4>
+                            <p>Dr. ${a.doctor_id.username} has ${a.status.toLowerCase()} your appointment for ${a.time_slot}.</p>
+                        </div>
+                    `;
+                    list.appendChild(card);
+                });
+            }
+
+            // Fetch Prescriptions separately for the badge if needed, or pass them in
+            if (press) {
+                press.forEach(p => {
+                    if (!seenIds.includes(p._id)) count++;
+                });
+
+                // Showing only the most recent prescription for notification card
+                if (press.length > 0) {
+                    const p = press[0]; // Most recent
+                    const card = document.createElement('div');
+                    card.className = 'notification-card';
+                    card.style.borderLeftColor = 'var(--accent)';
+                    card.innerHTML = `
+                        <div>
+                            <h4 style="color:var(--accent)">New Prescription Added</h4>
+                            <p>Dr. ${p.doctor_id.username} added a prescription for your visit.</p>
+                        </div>
+                        <button class="btn btn-primary" style="padding: 0.4rem 0.8rem; font-size:0.8rem; background:var(--accent);" onclick="showSection('prescriptions')">View Medicine</button>
+                    `;
+                    list.prepend(card);
+                }
+            }
+
+            const badge = document.getElementById('nav-notif-badge');
+            badge.innerText = count;
+            badge.style.display = count > 0 ? 'inline-block' : 'none';
+            if (count > 0) badge.classList.add('pulse');
+            else badge.classList.remove('pulse');
+
+            if (count === 0) list.innerHTML = '<p style="color:var(--text-muted)">No new notifications.</p>';
+        }
+
+        async function loadPrescriptions() {
+            const press = await api.get(`/prescriptions/patient/${user.id}`);
+            const list = document.getElementById('prescriptions-list');
+            list.innerHTML = '';
+            press.forEach(p => {
+                const card = document.createElement('div');
+                card.className = 'card';
+                card.innerHTML = `
+                    <h3>Prescription from Dr. ${p.doctor_id.username}</h3>
+                    <p style="color:var(--text-muted); margin-bottom:1rem;">Date: ${new Date(p.createdAt).toLocaleDateString()}</p>
+                    ${p.medicines.map(m => `
+                        <div style="padding:0.5rem; background:rgba(255,255,255,0.05); margin-bottom:0.5rem; border-radius:8px;">
+                            <strong>${m.name}</strong> - ${m.dosage}<br>
+                            <span style="font-size:0.8rem; color:var(--text-muted)">Duration: ${m.duration} days</span>
+                        </div>
+                    `).join('')}
+                    <button class="btn btn-outline" style="width:100%; margin-top:1rem;" onclick="alert('Download feature coming soon!')">View / Download</button>
+                `;
+                list.appendChild(card);
+            });
+            // Update badge with prescriptions data
+            const apps = await api.get(`/appointments/patient/${user.id}`);
+            updateNotificationBadge(apps, press);
+        }
+
+        document.getElementById('profile-form').onsubmit = async (e) => {
+            e.preventDefault();
+            const btn = e.target.querySelector('button');
+            const originalText = btn.innerText;
+            btn.innerText = "Saving...";
+            btn.disabled = true;
+
+            const payload = {
+                id: user.id,
+                username: document.getElementById('prof-name').value,
+                age: document.getElementById('prof-age').value,
+                phone: document.getElementById('prof-phone').value
+            };
+
+            try {
+                const updated = await api.put('/auth/profile', payload);
+                auth.saveUser({ token: localStorage.getItem('token'), user: updated });
+                alert("Profile updated successfully! Note: Please re-login to see all changes reflected across the site.");
+            } catch (err) {
+                alert(err.message);
+            } finally {
+                btn.innerText = originalText;
+                btn.disabled = false;
+            }
+        };
+
+        init();
+    </script>
+</body>
+</html>
